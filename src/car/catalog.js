@@ -149,6 +149,7 @@ export function buildCar(engine, chassis, inch, real = carsFor(engine.id, chassi
 /** Full-throttle run in the simulator: 0-100 km/h and top speed. */
 export function estimatePerformance(car) {
   const s = new Simulator(car.engine, car);
+  if (car.induction) s.induction = car.induction;
   s.start();
   const dt = 1 / 60;
   for (let t = 0; t < 1.5; t += dt) s.update(dt);

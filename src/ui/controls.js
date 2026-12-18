@@ -81,6 +81,17 @@ const EV_SLOTS = [
   { col: 0, dir: -1, gear: -1, label: 'R' },
   { col: 0, dir: 1, gear: 1, label: 'D' },
 ];
+// Motorcycles: no reverse. Sequential: pull down into 1st, then shift with the paddles;
+// a bike DCT just has D.
+const SEQ_SLOTS = [{ col: 0, dir: 1, gear: 1, label: '1' }];
+const BIKE_DCT_SLOTS = [{ col: 0, dir: 1, gear: 1, label: 'D' }];
+const LAYOUTS = {
+  manual: [COLS, SLOTS],
+  ev: [EV_COLS, EV_SLOTS],
+  auto: [EV_COLS, EV_SLOTS],
+  seq: [EV_COLS, SEQ_SLOTS],
+  bikeauto: [EV_COLS, BIKE_DCT_SLOTS],
+};
 const ENGAGE = 0.72;
 
 export class HShifter {
@@ -100,13 +111,13 @@ export class HShifter {
     this.ro.observe(root);
   }
 
-  /** 'manual' = 6-speed H gate; 'ev' or 'auto' = R / N / D. */
+  /** 'manual' = 6-speed H gate; 'ev' / 'auto' = R-N-D; 'seq' = bike N-1; 'bikeauto' = N-D. */
   setLayout(kind) {
-    const ev = kind === 'ev' || kind === 'auto';
-    if ((this.cols === EV_COLS) === ev) return;
-    this.cols = ev ? EV_COLS : COLS;
-    this.slots = ev ? EV_SLOTS : SLOTS;
-    this.root.classList.toggle('ev', ev);
+    const [cols, slots] = LAYOUTS[kind] || LAYOUTS.manual;
+    if (this.slots === slots) return;
+    this.cols = cols;
+    this.slots = slots;
+    this.root.classList.toggle('ev', cols === EV_COLS);
     this.build();
     this.reset();
     this.layout();

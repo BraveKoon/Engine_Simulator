@@ -16,10 +16,23 @@ const BY_TYPE = {
   suv: { pitch: 0.95, rasp: -0.1, gain: 0.85, muffle: 0.8, label: '묵직하고 차분한 배기' },
   offroad: { pitch: 0.9, gain: 0.95, muffle: 0.85, label: '낮게 깔리는 배기' },
   pickup: { pitch: 0.86, rasp: 0.15, muffle: 0.9, label: '거칠고 낮은 트럭 배기' },
+  // motorcycles
+  sport: { pitch: 1.05, rasp: 0.1, gain: 1.1, muffle: 1.15, pops: 0.5, label: '날카로운 레이싱 배기' },
+  naked: { gain: 1.05, rasp: 0.05, pops: 0.4, label: '거친 스트리트 배기' },
+  cruiser: { pitch: 0.9, rasp: 0.2, gain: 1.1, imb: 1.2, pops: 0.2, label: '둥둥 울리는 크루저 배기' },
+  adventure: { gain: 0.95, muffle: 0.9, label: '차분한 어드벤처 배기' },
+  touring: { gain: 0.85, muffle: 0.8, label: '조용한 투어링 배기' },
+  classic: { pitch: 0.95, rasp: 0.1, imb: 1.1, label: '정겨운 클래식 배기' },
 };
 
 // Cars with a sound of their own. Keys are matched against the car's name.
 const BY_CAR = [
+  ['할리데이비슨', { pitch: 0.85, rasp: 0.3, gain: 1.15, imb: 1.3, pops: 0.2, label: '포테이토-포테이토 V트윈' }],
+  ['인디언', { pitch: 0.88, rasp: 0.25, gain: 1.1, imb: 1.25, label: '굵은 V트윈' }],
+  ['두카티', { pitch: 1, rasp: 0.25, gain: 1.15, pops: 0.6, label: '드라이 클러치 소리 섞인 두카티 배기' }],
+  ['YZF-R1', { pitch: 1.02, rasp: 0.2, gain: 1.15, pops: 0.6, label: '고회전 슈퍼바이크 배기' }],
+  ['하야부사', { pitch: 0.98, gain: 1.05, muffle: 1.05, pops: 0.3, label: '묵직한 하이퍼스포츠 배기' }],
+  ['닌자 H2', { pitch: 1.02, rasp: 0.1, gain: 1.1, pops: 0.5, label: '슈퍼차저 휘파람 섞인 배기' }],
   ['아반떼 N', { pitch: 1.1, rasp: 0.2, gain: 1.05, muffle: 1.1, pops: 0.9, label: '팝콘이 터지는 N 배기' }],
   ['아반떼', { gain: 0.7, muffle: 0.75, label: '조용한 일상용 배기' }],
   ['쏘나타', { gain: 0.72, muffle: 0.75, label: '조용한 일상용 배기' }],

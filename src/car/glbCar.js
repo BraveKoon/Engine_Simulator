@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { CarModel } from './car3d.js';
+import { BikeModel } from './bike3d.js';
 
 import MODELS from './models.json';
 
@@ -207,6 +208,7 @@ export class GlbCarModel {
 
 /** The model to show for a built car: the real 3D model when we have one. */
 export function makeCarModel(car, opts) {
+  if (car.bike) return new BikeModel(car);
   const spec = CAR_MODELS[car.real?.name];
   return spec ? new GlbCarModel(car, spec, opts) : new CarModel(car);
 }

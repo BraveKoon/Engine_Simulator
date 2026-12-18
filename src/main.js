@@ -7,6 +7,8 @@ import { RpmBar } from './ui/gauge.js';
 import { Pedal, HShifter } from './ui/controls.js';
 import { CHASSIS, WHEELS, PAINT_SWATCHES, buildCar, tyreFor, carsFor } from './car/catalog.js';
 import { REAL_CARS } from './car/realCars.js';
+import { REAL_BIKES, bikesFor } from './car/realBikes.js';
+import { BIKE_STYLES, buildBike } from './car/bikes.js';
 import { carSound } from './car/sound.js';
 import { makeCarModel, CAR_MODELS, GlbCarModel } from './car/glbCar.js';
 import { wheelImage } from './car/wheelArt.js';
@@ -36,8 +38,8 @@ audio.muted = settings.mute;
 const tacho = new RpmBar($('tacho'));
 let sim = null;
 let screen = 'home';
-let mode = 'engine'; // 'engine' = plain simulator, 'build' = car builder
-const build = { chassis: 'mono', inch: 18 };
+let mode = 'engine'; // 'engine' = plain simulator, 'build' = car builder, 'bike' = bike builder
+const build = { chassis: 'mono', inch: 18, style: 'sport' };
 let car = null; // finished car from the builder
 let wheelAngle = 0;
 let showCar = false; // simulator viewport: car or engine
@@ -63,36 +65,49 @@ function layoutIcon(e) {
   return `<svg viewBox="0 0 46 46" class="layout-icon" aria-hidden="true">${parts}<circle cx="23" cy="30" r="5.5" class="li-crank"/></svg>`;
 }
 
+const dispText = (e) => (e.bike ? `${Math.round(e.displacement * 1000)}cc` : `${e.displacement.toFixed(1)}L`);
+
 function specLine(e) {
   const p = peakPower(e);
   if (e.electric) return { p, asp: '전기', text: `모터 ${e.units === 4 ? '3~4' : e.units}개 · ${p.ps}마력 · ${e.maxTorque}Nm` };
   const asp = e.turbo ? (e.turbo === 1 ? '터보' : `${['', '', '트윈', '', '쿼드'][e.turbo]}터보`) : '자연흡기';
-  return { p, asp, text: `${e.displacement.toFixed(1)}L · ${p.ps}마력 · ${e.maxTorque}Nm` };
+  return { p, asp, text: `${dispText(e)} · ${p.ps}마력 · ${e.maxTorque}Nm` };
 }
+
+// Engines on offer: the dyno shows them all; each builder only its own kind.
+const enginesFor = (m) => ENGINES.filter((e) => (m === 'bike' ? e.bike : m === 'build' ? !e.bike : true));
 
 function buildList() {
   const list = $('engineList');
   list.innerHTML = '';
-  for (const e of ENGINES) {
-    if (e.electric && !list.querySelector('.list-head')) {
+  let group = '';
+  for (const e of enginesFor(mode)) {
+    const g = e.electric ? '전기 모터' : e.bike ? '오토바이 엔진' : '';
+    if (g !== group && g && mode !== 'bike') {
       const h = document.createElement('div');
       h.className = 'list-head';
-      h.textContent = '전기 모터';
+      h.textContent = g;
       list.appendChild(h);
     }
+    group = g;
     const b = document.createElement('button');
     b.className = 'engine-card';
     b.setAttribute('role', 'option');
     b.dataset.id = e.id;
     const s = specLine(e);
-    b.innerHTML = `${layoutIcon(e)}<span class="ec-id"><b>${e.code}</b><small>${e.short} · ${s.asp}</small></span>${e.electric ? `<span class="ec-n">${e.units === 4 ? '3~4' : e.units}<small>모터</small></span>` : `<span class="ec-n">${e.displacement.toFixed(1)}<small>L</small></span>`}<span class="ec-n">${s.p.ps}<small>ps</small></span><span class="ec-n">${(e.redline / 1000).toFixed(1)}<small>k</small></span>`;
+    const size = e.electric
+      ? `<span class="ec-n">${e.units === 4 ? '3~4' : e.units}<small>모터</small></span>`
+      : e.bike
+        ? `<span class="ec-n">${Math.round(e.displacement * 1000)}<small>cc</small></span>`
+        : `<span class="ec-n">${e.displacement.toFixed(1)}<small>L</small></span>`;
+    b.innerHTML = `${layoutIcon(e)}<span class="ec-id"><b>${e.code}</b><small>${e.short} · ${s.asp}</small></span>${size}<span class="ec-n">${s.p.ps}<small>ps</small></span><span class="ec-n">${(e.redline / 1000).toFixed(1)}<small>k</small></span>`;
     b.addEventListener('click', () => selectEngine(e));
     b.addEventListener('dblclick', () => startSim());
     list.appendChild(b);
   }
 }
 
-function selectEngine(e) {
+function selectEngine(e, redraw = true) {
   selected = e;
   settings.engine = e.id;
   save();
@@ -100,7 +115,7 @@ function selectEngine(e) {
   $('pvCode').textContent = e.code;
   $('pvName').textContent = e.name;
   $('pvSpec').textContent = e.electric ? `${specLine(e).text} · 1단 감속기` : `${specLine(e).text} · ${e.count}기통`;
-  view.setEngine(e);
+  if (redraw) view.setEngine(e);
 }
 
 // ───────── Screen switching ─────────
@@ -112,33 +127,91 @@ function show(id) {
 
 $('modeEngine').addEventListener('click', () => openSelect('engine'));
 $('modeBuild').addEventListener('click', () => openSelect('build'));
+$('modeBike').addEventListener('click', () => openSelect('bike'));
 $('selBack').addEventListener('click', () => show('home'));
 for (const b of document.querySelectorAll('[data-back]')) {
   b.addEventListener('click', () => {
     const to = b.dataset.back;
     if (to === 'select') openSelect(mode, false);
+    else if (to === 'wheel' && mode === 'bike') show('chassis'); // bikes skip the wheel step
     else show(to);
   });
 }
 
 function openSelect(m, reset = true) {
   mode = m;
-  const b = m === 'build';
+  const b = m !== 'engine';
+  const bike = m === 'bike';
+  buildList();
+  // keep the saved engine only if this mode offers it
+  if (!enginesFor(m).includes(selected)) selected = enginesFor(m)[0];
   $('selStep').hidden = !b;
+  $('selStep').textContent = bike ? 'STEP 1 / 2' : 'STEP 1 / 3';
   $('selTitle').textContent = b ? '엔진' : '엔진 다이노';
-  $('selSub').textContent = b ? '차에 얹을 엔진부터 정해요' : '엔진을 고르고 시동을 걸어 보세요';
-  $('goBtn').textContent = b ? '다음: 차체 구조' : '이 엔진으로 시작';
+  $('selSub').textContent = bike ? '바이크에 얹을 엔진부터 정해요' : b ? '차에 얹을 엔진부터 정해요' : '엔진을 고르고 시동을 걸어 보세요';
+  $('goBtn').textContent = bike ? '다음: 바이크 종류' : b ? '다음: 차체 구조' : '이 엔진으로 시작';
   show('select');
   view.mount($('preview'));
   view.controls.autoRotate = true;
-  if (reset || !(view.model && view.model.spec === selected)) view.setEngine(selected);
+  selectEngine(selected, reset || !(view.model && view.model.spec === selected));
   view.setView(0, true);
 }
 
 $('goBtn').addEventListener('click', () => {
   if (mode === 'build') openChassis();
+  else if (mode === 'bike') openBikeStyles();
   else startSim();
 });
+
+// ───────── Bike builder: style (the chassis screen, reused) ─────────
+const BIKE_ART = {
+  sport: 'M44 78 L70 52 L118 44 L150 30 L196 34 L236 56 L262 60 L248 80 Z',
+  naked: 'M52 76 L80 54 L132 52 L168 40 L210 46 L236 62 L246 78 Z',
+  cruiser: 'M30 82 L70 70 L120 66 L150 50 L196 56 L250 66 L276 84 Z',
+  adventure: 'M48 74 L78 44 L126 40 L156 24 L206 26 L238 48 L258 70 Z',
+  touring: 'M36 80 L56 52 L118 50 L150 26 L208 30 L246 56 L268 78 Z',
+  classic: 'M46 78 L76 62 L126 58 L160 48 L208 50 L240 64 L250 80 Z',
+};
+const bikeArt = (id) =>
+  `<svg viewBox="0 0 320 134" class="ch-art"><path d="${BIKE_ART[id]}" class="a-body"/><circle cx="${id === 'cruiser' ? 70 : 82}" cy="92" r="${id === 'adventure' ? 26 : 22}" class="a-tyre"/><circle cx="${id === 'cruiser' ? 256 : 238}" cy="92" r="${id === 'adventure' ? 28 : 22}" class="a-tyre"/></svg>`;
+
+function openBikeStyles() {
+  $('chassisTitle').textContent = '바이크 종류';
+  $('chassisStep').textContent = 'STEP 2 / 2';
+  $('chassisProgress').lastElementChild.hidden = true;
+  $('chassisProgress').style.gridTemplateColumns = 'repeat(2, 1fr)';
+  for (const i of $('chassisProgress').children) i.classList.add('on');
+  $('chassisNext').textContent = '바이크 만들기';
+  $('chassisSub').textContent = `엔진: ${selected.name}`;
+  const list = $('chassisList');
+  list.innerHTML = '';
+  const avail = (id) => bikesFor(selected.id, id).length > 0;
+  if (!avail(build.style)) build.style = (BIKE_STYLES.find((st) => avail(st.id)) || BIKE_STYLES[0]).id;
+  for (const st of BIKE_STYLES) {
+    const b = document.createElement('button');
+    b.className = 'chassis-card';
+    b.dataset.id = st.id;
+    const matches = bikesFor(selected.id, st.id);
+    b.classList.toggle('virtual', matches.length === 0);
+    b.innerHTML = `${bikeArt(st.id)}
+      <h3>${st.name}<small>${st.en}</small></h3>
+      <p>${st.desc}</p>
+      <div class="pc"><div class="pro"><b>장점</b><ul>${st.pros.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+      <div class="con"><b>단점</b><ul>${st.cons.map((x) => `<li>${x}</li>`).join('')}</ul></div></div>
+      ${
+        matches.length
+          ? `<div class="ex"><span>실제 바이크</span><em>${matches.slice(0, 4).map((m) => m.name).join(' · ')}${matches.length > 4 ? ` 외 ${matches.length - 4}대` : ''}</em></div>`
+          : `<div class="ex none"><span>단순화 모델</span><em>${selected.name} 엔진을 얹은 ${st.name} 양산 바이크는 없어요. 고르면 가상의 바이크를 만들어요</em></div>`
+      }`;
+    b.addEventListener('click', () => {
+      build.style = st.id;
+      markSelected(list, st.id);
+    });
+    list.appendChild(b);
+  }
+  markSelected(list, build.style);
+  show('chassis');
+}
 
 // ───────── Car builder: chassis ─────────
 const CHASSIS_ART = {
@@ -147,6 +220,12 @@ const CHASSIS_ART = {
 };
 
 function openChassis() {
+  $('chassisTitle').textContent = '차체 구조';
+  $('chassisStep').textContent = 'STEP 2 / 3';
+  $('chassisProgress').lastElementChild.hidden = false;
+  $('chassisProgress').style.gridTemplateColumns = '';
+  [...$('chassisProgress').children].forEach((i, k) => i.classList.toggle('on', k < 2));
+  $('chassisNext').textContent = '다음: 휠 지름';
   $('chassisSub').textContent = `엔진: ${selected.name}`;
   const list = $('chassisList');
   list.innerHTML = '';
@@ -186,7 +265,7 @@ function markSelected(list, id) {
   }
 }
 
-$('chassisNext').addEventListener('click', () => openWheels());
+$('chassisNext').addEventListener('click', () => (mode === 'bike' ? makeCar() : openWheels()));
 
 // ───────── Car builder: wheels ─────────
 function openWheels() {
@@ -290,8 +369,9 @@ function renderModelUI(container, m) {
 }
 
 function makeCar(real) {
-  const matches = carsFor(selected.id, build.chassis, build.inch);
-  car = buildCar(selected, build.chassis, build.inch, real || matches[0]);
+  const bike = mode === 'bike';
+  const matches = bike ? bikesFor(selected.id, build.style) : carsFor(selected.id, build.chassis, build.inch);
+  car = bike ? buildBike(selected, build.style, real || matches[0]) : buildCar(selected, build.chassis, build.inch, real || matches[0]);
   if (CAR_MODELS[car.name]) car.paint = null; // real 3D models start in their own paint
   show('result');
   // other production cars that fit the same choices
@@ -313,7 +393,11 @@ function makeCar(real) {
   // models without a known body-paint material keep their own colours
   $('paintRow').hidden = !!credit && !credit.paint.length;
   $('carStage').classList.toggle('has-credit', !!credit);
-  $('specNote').textContent = car.real.virtual
+  $('specNote').textContent = car.bike
+    ? car.real.virtual
+      ? '이 조합으로 팔린 양산 바이크는 없어서, 비슷한 바이크를 바탕으로 만든 가상의 바이크를 단순화 모델로 보여 드려요. 성능은 라이더(75kg)를 태운 추정치예요.'
+      : '외형은 실제 바이크의 치수를 따라 단순화한 모델이에요. 성능은 라이더(75kg)를 태우고, 앞바퀴가 들리기 전까지(약 1g)로 가속을 제한해 시뮬레이션한 추정치예요.'
+    : car.real.virtual
     ? '이 조합으로 팔린 양산차는 없어서, 비슷한 차체를 바탕으로 만든 가상의 차를 단순화 모델로 보여 드려요. 성능은 선택한 파워트레인을 이 무게와 타이어로 시뮬레이션한 추정치예요.'
     : credit
     ? '3D 모델은 아래 제작자의 모델을 실제 크기에 맞춰 표시한 거예요. 성능은 선택한 엔진을 이 차의 무게와 타이어로 시뮬레이션한 추정치예요.'
@@ -323,24 +407,43 @@ function makeCar(real) {
   }
   $('carType').textContent = car.typeName;
   $('carName').textContent = car.name;
-  $('carSub').textContent = `${car.engine.code} · ${car.chassisName} · ${car.inch}인치 휠 · ${car.drive}`;
+  $('carSub').textContent = car.bike
+    ? `${dispText(car.engine)} ${car.engine.short} · ${car.chassisName} · ${car.drive}`
+    : `${car.engine.code} · ${car.chassisName} · ${car.inch}인치 휠 · ${car.drive}`;
   const e = car.engine;
   const p = car.perf;
-  const rows = [
-    ['0→100 km/h', p.t100 ? `${p.t100.toFixed(1)}초` : '—', true],
-    ['최고속도', `${p.vmax} km/h`, true],
-    ['최고출력', `${car.power.ps}마력`, true],
-    e.electric ? ['모터', e.name] : ['엔진', `${e.displacement.toFixed(1)}L ${e.code}`],
-    ['최대토크', `${e.maxTorque} Nm`],
-    ['공차중량', `${car.mass.toLocaleString('en-US')} kg`],
-    ['마력/톤', `${p.psPerTon} ps/t`],
-    ['길이×폭×높이 (m)', `${car.real.L.toFixed(2)}×${car.real.W.toFixed(2)}×${car.real.H.toFixed(2)}`],
-    ['타이어', car.tyre.label],
-    ['휠베이스', `${car.real.wb.toFixed(2)} m`],
-    ['구동', car.drive.split(' ')[0]],
-    ['지상고', `${Math.round(car.clearance * 1000)} mm`],
-    ['배기음', e.electric ? '전기모터 주행음' : carSound(car).label],
-  ];
+  const sound = e.electric ? '전기모터 주행음' : carSound(car).label;
+  const rows = car.bike
+    ? [
+        ['0→100 km/h', p.t100 ? `${p.t100.toFixed(1)}초` : '—', true],
+        ['최고속도', `${p.vmax} km/h`, true],
+        ['최고출력', `${car.power.ps}마력`, true],
+        ['엔진', `${dispText(e)} ${e.short}${car.induction === 'super' ? ' 슈퍼차저' : ''}`],
+        ['최대토크', `${e.maxTorque} Nm`],
+        ['무게 (주행 가능)', `${car.real.kg} kg`],
+        ['길이×폭×높이 (m)', `${car.real.L.toFixed(2)}×${car.real.W.toFixed(2)}×${car.real.H.toFixed(2)}`],
+        ['시트 높이', `${Math.round(car.real.seat * 1000)} mm`],
+        ['휠베이스', `${car.real.wb.toFixed(2)} m`],
+        ['타이어 (앞 · 뒤)', car.tyre.label],
+        ['구동', car.drive.split(' ')[0]],
+        ['마력/톤', `${p.psPerTon} ps/t`],
+        ['배기음', sound],
+      ]
+    : [
+        ['0→100 km/h', p.t100 ? `${p.t100.toFixed(1)}초` : '—', true],
+        ['최고속도', `${p.vmax} km/h`, true],
+        ['최고출력', `${car.power.ps}마력`, true],
+        e.electric ? ['모터', e.name] : ['엔진', `${e.displacement.toFixed(1)}L ${e.code}`],
+        ['최대토크', `${e.maxTorque} Nm`],
+        ['공차중량', `${car.mass.toLocaleString('en-US')} kg`],
+        ['마력/톤', `${p.psPerTon} ps/t`],
+        ['길이×폭×높이 (m)', `${car.real.L.toFixed(2)}×${car.real.W.toFixed(2)}×${car.real.H.toFixed(2)}`],
+        ['타이어', car.tyre.label],
+        ['휠베이스', `${car.real.wb.toFixed(2)} m`],
+        ['구동', car.drive.split(' ')[0]],
+        ['지상고', `${Math.round(car.clearance * 1000)} mm`],
+        ['배기음', sound],
+      ];
   $('carSpecs').innerHTML = rows.map(([k, v, big]) => `<div><dt>${k}</dt><dd${big ? ' class="big"' : ''}>${v}</dd></div>`).join('');
   const sw = $('swatches');
   sw.innerHTML = '';
@@ -369,7 +472,17 @@ $('driveBtn').addEventListener('click', () => startSim(car));
 // ───────── Simulator screen ─────────
 const GEAR_NAME = { '-1': '후진', 0: '중립' };
 const gearLetter = (g) =>
-  g === -1 ? 'R' : g === 0 ? 'N' : sim?.e.electric ? 'D' : sim?.automatic ? `${sim.manualMode ? 'M' : 'D'}${g}` : String(g);
+  g === -1
+    ? 'R'
+    : g === 0
+      ? 'N'
+      : sim?.e.electric
+        ? 'D'
+        : sim?.sequential
+          ? String(g)
+          : sim?.automatic
+            ? `${sim.manualMode ? 'M' : 'D'}${g}`
+            : String(g);
 const TRANS_NAME = { manual: '수동', auto: '자동', dct: 'DCT' };
 
 // In an automatic / DCT, D (gear 1 on the gate) picks the gear that suits the speed,
@@ -377,7 +490,7 @@ const TRANS_NAME = { manual: '수동', auto: '자동', dct: 'DCT' };
 const shifter = new HShifter($('shifter'), (g) => {
   if (!sim) return false;
   if (sim.automatic && g === 1) {
-    sim.manualMode = false;
+    sim.manualMode = !!sim.sequential; // a sequential bike box is always shifted by hand
     return sim.gear > 0 ? true : sim.setGear(sim.driveGear());
   }
   sim.manualMode = false;
@@ -386,6 +499,7 @@ const shifter = new HShifter($('shifter'), (g) => {
 
 function transLabel(e) {
   if (e.electric) return '1단 감속기';
+  if (e.bike) return settings.trans === 'manual' ? '6단 시퀀셜 (퀵시프터)' : '6단 DCT';
   return `6단 ${TRANS_NAME[settings.trans]}`;
 }
 
@@ -397,32 +511,39 @@ function updateEngSub() {
   const e = sim.e;
   $('engSub').textContent = e.electric
     ? `${specLine(e).text} · 1단 감속기`
-    : `${e.displacement.toFixed(1)}L ${INDUCTION[sim.induction].name} · ${inducedPower(e, sim.induction)}마력 · ${transLabel(e)}`;
+    : `${dispText(e)} ${INDUCTION[sim.induction].name} · ${inducedPower(e, sim.induction)}마력 · ${transLabel(e)}`;
 }
 
 function setTrans(t, fromUser = false) {
   settings.trans = t;
   save();
+  const lit = sim?.e.bike && t === 'auto' ? 'dct' : t;
   for (const b of document.querySelectorAll('#transSeg button')) {
-    b.classList.toggle('on', b.dataset.trans === t);
-    b.setAttribute('aria-pressed', String(b.dataset.trans === t));
+    b.classList.toggle('on', b.dataset.trans === lit);
+    b.setAttribute('aria-pressed', String(b.dataset.trans === lit));
   }
   if (!sim) return;
   const e = sim.e;
   $('transSeg').hidden = !!e.electric;
-  document.querySelector('.shifter-wrap').classList.toggle('paddles', !e.electric && t !== 'manual');
+  // bikes: sequential (수동) or DCT; there is no torque-converter automatic
+  document.querySelector('#transSeg [data-trans="auto"]').hidden = !!e.bike;
+  if (e.bike && t === 'auto') t = 'dct';
+  document.querySelector('.shifter-wrap').classList.toggle('paddles', !e.electric && (t !== 'manual' || !!e.bike));
   if (e.electric) return;
-  sim.automatic = t !== 'manual';
-  sim.dct = t === 'dct';
-  sim.manualMode = false;
-  shifter.setLayout(t === 'manual' ? 'manual' : 'auto');
+  sim.sequential = !!e.bike && t === 'manual';
+  sim.automatic = t !== 'manual' || sim.sequential;
+  sim.dct = t === 'dct' || sim.sequential; // a quickshifter shifts without cutting drive
+  sim.manualMode = sim.sequential;
+  shifter.setLayout(e.bike ? (sim.sequential ? 'seq' : 'bikeauto') : t === 'manual' ? 'manual' : 'auto');
   if (fromUser) {
     sim.setGear(0);
     shifter.reset();
     toast(
-      t === 'manual'
-        ? '수동 변속기: 1단에 넣고 출발하세요'
-        : `${t === 'dct' ? 'DCT' : '자동 변속기'}: D에 넣고 스로틀을 밟으세요. − / + 패들로 직접 변속할 수 있어요`,
+      sim.sequential
+        ? '시퀀셜: 1단에 넣고 − / + 로 변속하세요 (퀵시프터)'
+        : t === 'manual'
+          ? '수동 변속기: 1단에 넣고 출발하세요'
+          : `${t === 'dct' ? 'DCT' : '자동 변속기'}: D에 넣고 스로틀을 밟으세요. − / + 패들로 직접 변속할 수 있어요`,
     );
   }
   updateEngSub();
@@ -471,7 +592,7 @@ async function startSim(withCar = null) {
   if (withCar) $('engSub').textContent = `${withCar.typeName} · ${withCar.mass.toLocaleString('en-US')}kg · ${withCar.tyre.label}`;
   $('inductionRow').hidden = !!e.electric;
   setTrans(settings.trans);
-  setInduction(stockInduction(e));
+  setInduction(withCar?.induction ?? stockInduction(e));
   lastCrank = 0;
   // Audio must be unlocked from a user gesture.
   const exhaust = carSound(withCar);
@@ -599,7 +720,10 @@ window.addEventListener('keydown', (ev) => {
   else if (k === 'arrowdown' || k === 's' || k === ' ') brake.setKey(1);
   else if (k >= '1' && k <= '6') shifter.selectGear(sim?.automatic ? 1 : Number(k));
   else if (k === 'd') shifter.selectGear(1);
-  else if (k === 'r') shifter.selectGear(-1);
+  else if (k === 'r') {
+    if (sim?.e.bike) sim.setGear(-1); // refuses and says why
+    else shifter.selectGear(-1);
+  }
   else if (k === 'n' || k === '0') shifter.selectGear(0);
   else if (k === 'x' && sim?.automatic) paddle(1);
   else if (k === 'z' && sim?.automatic) paddle(-1);
@@ -677,7 +801,7 @@ function updateInfo() {
   $('gearBig').classList.toggle('rev', g === -1);
   $('gearName').textContent =
     GEAR_NAME[g] ??
-    (sim.e.electric ? '주행' : sim.manualMode ? `수동 모드 ${g}단` : sim.dct ? `DCT ${g}단` : sim.automatic ? `드라이브 ${g}단` : `${g}단`);
+    (sim.e.electric ? '주행' : sim.sequential ? `${g}단` : sim.manualMode ? `수동 모드 ${g}단` : sim.dct ? `DCT ${g}단` : sim.automatic ? `드라이브 ${g}단` : `${g}단`);
   if (sim.induction !== 'na') {
     const bar = sim.boost * (sim.induction === 'turbo' ? 1.2 : 0.8);
     $('boostVal').textContent = bar.toFixed(1);
@@ -706,9 +830,10 @@ function updateInfo() {
 }
 
 // ───────── Boot ─────────
-$('statEngines').textContent = `${ENGINES.filter((e) => !e.electric).length}종`;
+$('statEngines').textContent = `${ENGINES.filter((e) => !e.electric && !e.bike).length}종`;
+$('statBikeEngines').textContent = `${ENGINES.filter((e) => e.bike).length}종`;
 $('statMotors').textContent = `${ENGINES.filter((e) => e.electric).length}종`;
-$('statCars').textContent = `${REAL_CARS.length}대`;
+$('statCars').textContent = `${REAL_CARS.length + REAL_BIKES.length}대`;
 buildList();
 view.mount($('preview'));
 view.controls.autoRotate = true;

@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>bike check</title>
+  <style>body{margin:0;background:#ddd;font:11px sans-serif} .cell{display:inline-block;margin:2px;background:#fff;vertical-align:top} canvas{display:block} .cell div{padding:2px 4px}</style></head>
+  <body>
+    <div id="grid"></div>
+    <script type="module">
+      // Renders every real bike as the simplified procedural model (side, 3/4, front). ?only=name&w=300
+      import * as THREE from 'three';
+      import { REAL_BIKES } from '/src/car/realBikes.js';
+      import { BIKE_STYLES } from '/src/car/bikes.js';
+      import { ENGINES } from '/src/engines.js';
+      import { BikeModel } from '/src/car/bike3d.js';
+      const q = new URLSearchParams(location.search);
+      const only = q.get('only');
+      const W = +(q.get('w') || 260), H = Math.round(W * 0.6);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(W, H);
+      for (const real of REAL_BIKES.filter((r) => !only || only.split(',').some((o) => r.name.includes(o)))) {
+        const st = BIKE_STYLES.find((s) => s.id === real.style);
+        const [w, a] = st.tyreR.split(/[ /]/).map(Number);
+        const rearInch = Number(st.tyreR.match(/(\d+)$/)[1]);
+        const wheelR = (rearInch * 25.4) / 2000 + (w * a) / 100000;
+        const car = { bike: true, type: real.style, real, engine: ENGINES.find((e) => e.id === real.engine), wheelR, frontR: (real.front * 25.4) / 2000 + 0.084, tyre: { widthM: w / 1000 }, clearance: st.clr, paint: real.paint };
+        const model = new BikeModel(car);
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf4f2ee);
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.4));
+        const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 6, 4); scene.add(sun);
+        scene.add(model.root);
+        scene.add(new THREE.GridHelper(6, 24, 0x999999, 0xcccccc));
+        const cell = document.createElement('div'); cell.className = 'cell';
+        const row = document.createElement('div'); row.style.display = 'flex';
+        for (const pos of [[0, 0.7, 6], [3.2, 1.8, 3.4], [6, 0.8, 0]]) {
+          const cam = new THREE.PerspectiveCamera(pos[2] === 6 ? 22 : 30, W / H, 0.1, 50);
+          cam.position.set(...pos);
+          cam.lookAt(0, 0.6, 0);
+          renderer.render(scene, cam);
+          const c = document.createElement('canvas'); c.width = W; c.height = H;
+          c.getContext('2d').drawImage(renderer.domElement, 0, 0);
+          row.appendChild(c);
+        }
+        cell.appendChild(row);
+        const label = document.createElement('div'); label.textContent = `${real.name} · ${real.style} · ${real.engine}`;
+        cell.appendChild(label);
+        document.getElementById('grid').appendChild(cell);
+        model.dispose();
+      }
+      document.title = 'done';
+    </script>
+  </body>
+</html>
