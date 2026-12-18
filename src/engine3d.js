@@ -120,6 +120,9 @@ function meshOffset(NA, psiA, NB) {
   return Math.PI / 2 + psiB + (0.5 + ((Math.PI / 2 + psiA) * NA) / (Math.PI * 2)) * ((Math.PI * 2) / NB);
 }
 
+// Flat engines (car flat-six, BMW boxer twin): every bank lies horizontally.
+const isBoxerSpec = (spec) => spec.cylinders.length > 0 && spec.cylinders.every((c) => Math.abs(Math.abs(c.bank) - 90) < 1);
+
 // Side of a bank the exhaust leaves from.
 function exhaustSide(bankAng, side) {
   if (Math.abs(bankAng) <= 5) return new THREE.Vector3(0, 0, 1);
@@ -504,7 +507,7 @@ class EngineModel {
     }
     // alternator + tensioner
     const alt = { y: -0.25, z: 1.25, r: 0.24 };
-    if (this.spec.id === 'h6') {
+    if (isBoxerSpec(this.spec)) {
       alt.y = 1.25;
       alt.z = 0;
     }
@@ -730,7 +733,7 @@ class EngineModel {
   buildIntake() {
     const { mats } = this;
     const inline = this.banks.length === 1;
-    const isBoxer = this.spec.id === 'h6';
+    const isBoxer = isBoxerSpec(this.spec);
     const x0 = Math.min(...this.banks.map((b) => b.bx0));
     const x1 = Math.max(...this.banks.map((b) => b.bx1));
     const cx = (x0 + x1) / 2;

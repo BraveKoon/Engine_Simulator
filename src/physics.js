@@ -44,8 +44,10 @@ export class Simulator {
   constructor(engine, car = {}) {
     this.e = engine;
     this.mass = car.mass ?? engine.mass;
-    this.wheelR = car.wheelR ?? DEFAULT_WHEEL_R;
-    this.cda = car.cda ?? 0.68;
+    this.wheelR = car.wheelR ?? engine.wheelR ?? DEFAULT_WHEEL_R;
+    this.cda = car.cda ?? engine.cda ?? 0.68;
+    // bikes: the front wheel lifts / the rear tyre spins past roughly 1 g
+    this.maxAccel = car.maxAccel ?? engine.maxAccel ?? Infinity;
     this.final = car.final ?? engine.final;
     this.induction = stockInduction(engine); // 'na' | 'turbo' | 'super'
     this.reset();
@@ -109,6 +111,10 @@ export class Simulator {
   setGear(g) {
     if (g === this.gear) return true;
     if (this.e.electric && g > 1) return false; // single reduction gear: R / N / D
+    if (this.e.bike && g === -1) {
+      this.emit('warn', '오토바이에는 후진 기어가 없어요');
+      return false;
+    }
     if (g === -1 && this.v > 1.5) {
       this.emit('warn', '전진 중에는 후진 기어를 넣을 수 없어요');
       return false;
@@ -420,9 +426,9 @@ export class Simulator {
         this.v = 0;
         return 0;
       }
-      return (Fnet - Math.sign(Fnet) * Fbrake) / meff;
+      return Math.min(this.maxAccel, (Fnet - Math.sign(Fnet) * Fbrake) / meff);
     }
-    const a = (Fnet - Math.sign(this.v) * Fbrake) / meff;
+    const a = Math.min(this.maxAccel, (Fnet - Math.sign(this.v) * Fbrake) / meff);
     // prevent the brake from reversing the car
     if (Math.sign(this.v + a * dt) !== Math.sign(this.v) && Math.abs(Fnet) <= Fbrake) {
       this.v = 0;
