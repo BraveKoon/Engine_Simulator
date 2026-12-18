@@ -395,8 +395,8 @@ function makeCar(real) {
   $('carStage').classList.toggle('has-credit', !!credit);
   $('specNote').textContent = car.bike
     ? car.real.virtual
-      ? '이 조합으로 팔린 양산 바이크는 없어서, 비슷한 바이크를 바탕으로 만든 가상의 바이크를 단순화 모델로 보여 드려요. 성능은 라이더(75kg)를 태운 추정치예요.'
-      : '외형은 실제 바이크의 치수를 따라 단순화한 모델이에요. 성능은 라이더(75kg)를 태우고, 앞바퀴가 들리기 전까지(약 1g)로 가속을 제한해 시뮬레이션한 추정치예요.'
+      ? '이 조합으로 팔린 양산 바이크는 없어서, 비슷한 바이크를 바탕으로 만든 가상의 바이크를 단순화 모델로 보여 드려요. 성능은 선택한 엔진을 이 바이크의 무게·타이어로 라이더(75kg)를 태워 시뮬레이션한 추정치예요.'
+      : '외형은 실제 바이크의 치수를 따라 단순화한 모델이에요. 성능은 선택한 엔진을 이 바이크의 무게·타이어로 라이더(75kg)를 태워, 앞바퀴가 들리기 전까지(약 1g)로 가속을 제한해 시뮬레이션한 추정치예요.'
     : car.real.virtual
     ? '이 조합으로 팔린 양산차는 없어서, 비슷한 차체를 바탕으로 만든 가상의 차를 단순화 모델로 보여 드려요. 성능은 선택한 파워트레인을 이 무게와 타이어로 시뮬레이션한 추정치예요.'
     : credit
@@ -798,6 +798,7 @@ function updateInfo() {
   $('speedVal').textContent = Math.round(spd);
   const g = sim.gear;
   $('gearBig').textContent = gearLetter(g);
+  if (sim.sequential && g > 0) shifter.knob.firstChild.textContent = String(g); // knob shows the gear
   $('gearBig').classList.toggle('rev', g === -1);
   $('gearName').textContent =
     GEAR_NAME[g] ??
